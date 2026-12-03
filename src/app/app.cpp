@@ -530,14 +530,14 @@ namespace resynth {
 		}
 
 		// ---- effects ----------------------------------------------------
-		const float fxx = 1152.0f, fxw = 560.0f;
+		const float fxx = 1152.0f, fxw = 620.0f;
 		Panel(fxx, py3, fxw, ph3, "Effects");
 		{
 			const float pad = (float)GuiGetStyle(TOGGLE, GROUP_PADDING);
-			const float tw = (fxw - 48 - pad * 3.0f) / 4.0f;
+			const float tw = (fxw - 48 - pad * 5.0f) / 6.0f;
 
 			GuiToggleGroup(Rectangle{ fxx + 24, py3 + 36, tw, 22 },
-				"Delay;Reverb;Chorus;Comp", &fx_tab);
+				"Delay;Reverb;Chorus;Flange;Phase;Comp", & fx_tab);
 
 			// dot on any tab whose effect is actually doing something
 			auto TabDot = [&](int idx, float amt) {
@@ -548,7 +548,9 @@ namespace resynth {
 			TabDot(0, synth.params[P_DELAY_AMP].current);
 			TabDot(1, synth.params[P_REVERB_AMP].current);
 			TabDot(2, synth.params[P_CHORUS_AMP].current);
-			TabDot(3, synth.gain_reduction_db > 0.1f ? 1.0f : 0.0f);
+			TabDot(3, synth.params[P_FLANGER_AMP].current);
+			TabDot(4, synth.params[P_PHASER_AMP].current);
+			TabDot(5, synth.gain_reduction_db > 0.1f ? 1.0f : 0.0f);
 
 			const float sx = fxx + 110, sw = 380;
 			float sy = py3 + 76;
@@ -627,6 +629,64 @@ namespace resynth {
 						{ tx, sy }, 13, 1.0f, MAROON);
 				}
 			}
+			else if (fx_tab == 3) {
+				ModSlider(Rectangle{ sx, sy, sw, 20 }, "amp", "%.0f%%", P_FLANGER_AMP, 100.0f);     sy += 28;
+				ModSlider(Rectangle{ sx, sy, sw, 20 }, "rate", "%.2f Hz", P_FLANGER_RATE);            sy += 28;
+				ModSlider(Rectangle{ sx, sy, sw, 20 }, "depth", "%.2f ms", P_FLANGER_DEPTH, 1000.0f);  sy += 28;
+				ModSlider(Rectangle{ sx, sy, sw, 20 }, "base", "%.2f ms", P_FLANGER_BASE, 1000.0f);   sy += 28;
+				ModSlider(Rectangle{ sx, sy, sw, 20 }, "feedback", "%.0f%%", P_FLANGER_FEEDBACK, 100.0f); sy += 36;
+
+				float base = synth.params[P_FLANGER_BASE].current;
+				float dep = synth.params[P_FLANGER_DEPTH].current;
+
+				// comb notches sit 1/delay apart, so the sweep is a range of spacings
+				float lo = base - dep, hi = base + dep;
+				if (lo > 0.0001f) {
+					DrawTextEx(g_app_font,
+						TextFormat("notches %.0f - %.0f Hz apart", 1.0f / hi, 1.0f / lo),
+						{ tx, sy }, 13, 1.0f, Color{ 150, 150, 160, 255 });
+				}
+				sy += 20;
+
+				if (lo < 0.0002f) {
+					DrawTextEx(g_app_font, "depth exceeds base",
+						{ tx, sy }, 13, 1.0f, MAROON);
+				}
+				else if (synth.params[P_FLANGER_FEEDBACK].current > 0.8f && base < 0.002f) {
+					DrawTextEx(g_app_font, "short base + high feedback resonates hard",
+						{ tx, sy }, 13, 1.0f, MAROON);
+				}
+			}
+			else if (fx_tab == 4) {
+				ModSlider(Rectangle{ sx, sy, sw, 20 }, "amp", "%.0f%%", P_PHASER_AMP, 100.0f);      sy += 28;
+				ModSlider(Rectangle{ sx, sy, sw, 20 }, "rate", "%.2f Hz", P_PHASER_RATE);             sy += 28;
+				ModSlider(Rectangle{ sx, sy, sw, 20 }, "base", "%.0f Hz", P_PHASER_BASE);             sy += 28;
+				ModSlider(Rectangle{ sx, sy, sw, 20 }, "depth", "%.1f oct", P_PHASER_DEPTH);           sy += 28;
+				ModSlider(Rectangle{ sx, sy, sw, 20 }, "feedback", "%.0f%%", P_PHASER_FEEDBACK, 100.0f); sy += 28;
+
+				{
+					float v = synth.params[P_PHASER_STAGES].base;
+					GuiSliderBar(Rectangle{ sx, sy, sw, 20 }, "stages",
+						TextFormat("%d", ((int)(v + 0.5f) / 2) * 2), &v,
+						2.0f, (float)max_phaser_stages);
+					synth.params[P_PHASER_STAGES].base = v;
+				}
+				sy += 36;
+
+				float base = synth.params[P_PHASER_BASE].current;
+				float oct = synth.params[P_PHASER_DEPTH].current;
+				int   stages = ((int)(synth.params[P_PHASER_STAGES].current + 0.5f) / 2) * 2;
+
+				DrawTextEx(g_app_font,
+					TextFormat("%.0f - %.0f Hz   %d notches", base, base * powf(2.0f, oct), stages / 2),
+					{ tx, sy }, 13, 1.0f, Color{ 150, 150, 160, 255 });
+				sy += 20;
+
+				if (base * powf(2.0f, oct) > synth.sample_rate * 0.45f) {
+					DrawTextEx(g_app_font, "sweep reaches near nyquist",
+						{ tx, sy }, 13, 1.0f, MAROON);
+				}
+				}
 			else {
 				ModSlider(Rectangle{ sx, sy, sw, 20 }, "thresh", "%.1f dB", P_COMPRESSOR_THRESHOLD);        sy += 28;
 				ModSlider(Rectangle{ sx, sy, sw, 20 }, "ratio", "%.1f:1", P_COMPRESSOR_RATIO);            sy += 28;

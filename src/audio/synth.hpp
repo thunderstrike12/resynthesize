@@ -10,7 +10,10 @@ const int live_spectrum_window_size = 4096;
 const int grain_amount = 20;
 const int delay_buffer_size = 96000;
 const int chorus_buffer_size = 4096;
+const int flanger_buffer_size = 4096;
 const int max_chorus_voices = 8;
+const int max_flanger_stages = 12;
+const int max_phaser_stages = 12;
 
 namespace resynth {
 	enum EnvelopeStage {
@@ -45,18 +48,20 @@ namespace resynth {
 
 	// lfo frequency is also modulated, it is accessed by max params + lfo index
 	enum ParamId {
-		P_LP_CUTOFF, P_HP_CUTOFF, P_RESONANCE, 
+		P_LP_CUTOFF, P_HP_CUTOFF, P_RESONANCE,
 		P_DRIVE,
 		P_DETUNE, P_OSC_MIX, P_OSC_AMP, P_OSC_STEREO,
-		P_GRAIN_RATE, 
-		P_GRAIN_POS, P_GRAIN_POS_SPRAY, 
+		P_GRAIN_RATE,
+		P_GRAIN_POS, P_GRAIN_POS_SPRAY,
 		P_GRAIN_LIFE, P_GRAIN_LIFE_SPRAY,
 		P_GRAIN_SHAPE, P_GRAIN_TILT,
 		P_GRAIN_AMP, P_GRAIN_STEREO,
 		P_SAMPLE_START, P_SAMPLE_LOOP_START, P_SAMPLE_AMP, P_SAMPLE_STEREO,
-		P_DELAY_AMP,P_DELAY_TIME, P_DELAY_FEEDBACK,  P_DELAY_STEREO,
+		P_DELAY_AMP, P_DELAY_TIME, P_DELAY_FEEDBACK, P_DELAY_STEREO,
 		P_REVERB_AMP, P_REVERB_FEEDBACK, P_REVERB_DAMP,
+		P_PHASER_AMP, P_PHASER_RATE, P_PHASER_BASE,	P_PHASER_DEPTH,	P_PHASER_STAGES, P_PHASER_FEEDBACK,
 		P_CHORUS_AMP, P_CHORUS_RATE, P_CHORUS_DEPTH, P_CHORUS_BASE, P_CHORUS_VOICES,
+		P_FLANGER_AMP, P_FLANGER_RATE, P_FLANGER_DEPTH, P_FLANGER_BASE, P_FLANGER_FEEDBACK,
 		P_COMPRESSOR_THRESHOLD, P_COMPRESSOR_RATIO, P_COMPRESSOR_ATTACK, P_COMPRESSOR_RELEASE, P_COMPRESSOR_MAKEUP,
 		P_AMPLITUDE,
 		PARAM_COUNT
@@ -178,6 +183,7 @@ namespace resynth {
 		void  set_routing(int lfo, int param, float depth);
 
 		float chorus_read(float delay_seconds, int ch);
+		float flanger_read(float delay_seconds, int ch);
 
 		// dB parameters
 		float peak_follower = 0.0f;
@@ -185,9 +191,19 @@ namespace resynth {
 		float gain_reduction_db = 0.0f;
 
 		// effect parameters
+		float phaser_l[max_flanger_stages * 2] = {};
+		float phaser_r[max_flanger_stages * 2] = {};
+		float phaser_phase = 0.0f;
+		float phaser_fb_l = 0.0f;
+		float phaser_fb_r = 0.0f;
+
 		float chorus_buffer[chorus_buffer_size * 2];
-		int chorus_pos = 0; 
+		int chorus_pos = 0;
 		float chorus_phase = 0.0f;
+
+		float flanger_buffer[flanger_buffer_size * 2];
+		int flanger_pos = 0;
+		float flanger_phase = 0.0f;
 
 		float delay_buffer[delay_buffer_size];
 		int delay_buffer_pos = 0.0f;
@@ -209,8 +225,8 @@ namespace resynth {
 
 		// sample parameters
 		void load_sample_into_keys();
-		AudioData sample; 
-		int sample_root_key = 27; 
+		AudioData sample;
+		int sample_root_key = 27;
 		bool sample_loop = false;
 		float sample_loop_fade = false;
 		float sample_loop_fade_length = 1.0f;

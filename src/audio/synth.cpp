@@ -40,8 +40,8 @@ namespace resynth {
 			comb_buf_l[j][i] = 0.0f; comb_buf_r[j][i] = 0.0f;
 		}
 
-		for (int i = 0; i < 2; i++) { 
-			allpass_pos_l[i] = 0; allpass_pos_r[i] = 0; 
+		for (int i = 0; i < 2; i++) {
+			allpass_pos_l[i] = 0; allpass_pos_r[i] = 0;
 		}
 		for (int j = 0; j < 2; j++) for (int i = 0; i < 600; i++) {
 			allpass_buf_l[j][i] = 0.0f; allpass_buf_r[j][i] = 0.0f;
@@ -83,11 +83,22 @@ namespace resynth {
 		params[P_DELAY_FEEDBACK] = { "feedback",    0.35f,  0.0f,   0.95f,  0.35f };
 		params[P_DELAY_AMP] = { "delay amp",   0.0f,   0.0f,   1.0f,   0.0f };
 		params[P_DELAY_STEREO] = { "delay stereo", 0.0f,   0.0f,   1.0f,   0.5f };
+		params[P_PHASER_AMP] = { "phaser amp",   0.0f,   0.0f,   1.0f,  0.0f };
+		params[P_PHASER_RATE] = { "phaser rate",  0.4f,   0.02f,  5.0f,  0.4f };
+		params[P_PHASER_BASE] = { "phaser base",  300.0f, 50.0f,  2000.0f, 300.0f };
+		params[P_PHASER_DEPTH] = { "phaser depth", 3.0f,   0.0f,   5.0f,  3.0f };
+		params[P_PHASER_STAGES] = { "stages",       4.0f,   2.0f,   (float)max_phaser_stages, 4.0f };
+		params[P_PHASER_FEEDBACK] = { "feedback",     0.0f,   0.0f,   0.9f,  0.0f };
 		params[P_CHORUS_AMP] = { "chorus amp",   0.0f,  0.0f,  1.0f,  0.0f };
 		params[P_CHORUS_RATE] = { "chorus rate",  0.6f,  0.05f, 5.0f,  0.6f };
 		params[P_CHORUS_DEPTH] = { "chorus depth", 0.003f, 0.0f, 0.010f, 0.003f };
 		params[P_CHORUS_BASE] = { "chorus base",  0.020f, 0.005f, 0.040f, 0.020f };
 		params[P_CHORUS_VOICES] = { "voices",       3.0f,  1.0f,  (float)max_chorus_voices, 3.0f };
+		params[P_FLANGER_AMP] = { "flanger amp",  0.0f,    0.0f,    1.0f,    0.0f };
+		params[P_FLANGER_RATE] = { "flanger rate", 0.3f,    0.05f,   5.0f,    0.3f };
+		params[P_FLANGER_DEPTH] = { "flanger depth",0.002f,  0.0002f, 0.005f,  0.002f };
+		params[P_FLANGER_BASE] = { "flanger base", 0.003f,  0.0005f, 0.010f,  0.003f };
+		params[P_FLANGER_FEEDBACK] = { "feedback",     0.5f,    0.0f,    0.9f,    0.5f };
 		params[P_COMPRESSOR_THRESHOLD] = { "threshold", -12.0f, -60.0f,  0.0f,  -12.0f };
 		params[P_COMPRESSOR_RATIO] = { "ratio",       4.0f,   1.0f, 20.0f,   4.0f };
 		params[P_COMPRESSOR_ATTACK] = { "attack",    0.005f, 0.0001f, 0.100f, 0.005f };
@@ -166,6 +177,18 @@ namespace resynth {
 			+ chorus_buffer[i1 * 2 + ch] * f;
 	}
 
+	float Synth::flanger_read(float delay_seconds, int ch) {
+		float read = flanger_pos - delay_seconds * sample_rate;
+		while (read < 0) read += chorus_buffer_size;
+
+		int   i0 = (int)read;
+		float f = read - i0;
+		int   i1 = (i0 + 1) % chorus_buffer_size;
+
+		return flanger_buffer[i0 * 2 + ch] * (1.0f - f)
+			+ flanger_buffer[i1 * 2 + ch] * f;
+	}
+
 	float Synth::oscillate(float phase, WaveShape shape)
 	{
 		float t = phase / (2.0f * PI);
@@ -230,7 +253,7 @@ namespace resynth {
 		//beware of high resonance cuasing this clamp to be nessecary
 		//key.out_last = std::clamp(sig, -4.0f, 4.0f);
 		//if (!std::isfinite(key.out_last)) key.out_last = 0.0f;
-		
+
 		sig -= state.out_last * params[P_RESONANCE].current;
 		for (int i = 0; i < poles; i++)
 		{
@@ -440,6 +463,35 @@ namespace resynth {
 			}
 		}
 		for (int i = 0; i < frames; i++) {
+			// --- phaser ---------------------------------------------------------
+			float dry_l = out[i * 2];
+			float dry_r = out[i * 2 + 1];
+			float fb = params[P_PHASER_FEEDBACK].current;
+			float sig_l = out[i * 2] + phaser_fb_l * fb;
+			float sig_r = out[i * 2 + 1] + phaser_fb_r * fb;
+			float u = 0.5f + 0.5f * sinf(phaser_phase);
+			float freq = params[P_PHASER_BASE].current * powf(2.0f, params[P_PHASER_DEPTH].current * u);
+			freq = std::min(freq, sample_rate * 0.45f);
+			float t = tanf(PI * freq / sample_rate);
+			float a = (1.0f - t) / (1.0f + t);
+			for (int s = 0; s < params[P_PHASER_STAGES].current; s++) {
+				float in_l = sig_l;
+				sig_l = a * in_l + phaser_l[s * 2] - a * phaser_l[s * 2 + 1];
+				phaser_l[s * 2] = in_l;
+				phaser_l[s * 2 + 1] = sig_l;
+
+				float in_r = sig_r;
+				sig_r = a * in_r + phaser_r[s * 2] - a * phaser_r[s * 2 + 1];
+				phaser_r[s * 2] = in_r;
+				phaser_r[s * 2 + 1] = sig_r;
+			}
+			phaser_fb_l = sig_l;
+			phaser_fb_r = sig_r;
+			out[i * 2] = dry_l + sig_l * params[P_PHASER_AMP].current * params[P_AMPLITUDE].current;
+			out[i * 2 + 1] = dry_r + sig_r * params[P_PHASER_AMP].current * params[P_AMPLITUDE].current;
+			phaser_phase += 2.0f * PI * params[P_PHASER_RATE].current / sample_rate;
+			if (phaser_phase >= 2.0f * PI) phaser_phase -= 2.0f * PI;
+
 			// --- chorus ---------------------------------------------------------
 			chorus_buffer[chorus_pos * 2] = out[i * 2];
 			chorus_buffer[chorus_pos * 2 + 1] = out[i * 2 + 1];
@@ -470,6 +522,37 @@ namespace resynth {
 			if (chorus_phase >= 2.0f * PI) chorus_phase -= 2.0f * PI;
 
 			chorus_pos = (chorus_pos + 1) % chorus_buffer_size;
+
+			// --- flanger ---------------------------------------------------------
+			float wet_l = 0.0f, wet_r = 0.0f;
+			if (params[P_FLANGER_AMP].current > 0.001f) {
+				float base = params[P_FLANGER_BASE].current;
+				float depth = params[P_FLANGER_DEPTH].current;
+				float amp = params[P_FLANGER_AMP].current * params[P_AMPLITUDE].current;
+
+
+
+				float off = flanger_phase + 2.0f * PI;
+
+				float dl = base + depth * sinf(off);
+				float dr = base + depth * sinf(off + PI * 0.5f);  // 90 deg apart -> width
+
+				wet_l += flanger_read(dl, 0);
+				wet_r += flanger_read(dr, 1);
+
+				flanger_buffer[flanger_pos * 2] = out[i * 2] + wet_l * params[P_FLANGER_FEEDBACK].current;
+				flanger_buffer[flanger_pos * 2 + 1] = out[i * 2 + 1] + wet_r * params[P_FLANGER_FEEDBACK].current;
+
+				out[i * 2] += wet_l * amp;
+				out[i * 2 + 1] += wet_r * amp;
+			}
+
+
+			flanger_phase += 2.0f * PI * params[P_FLANGER_RATE].current / sample_rate;
+			if (flanger_phase >= 2.0f * PI) flanger_phase -= 2.0f * PI;
+
+			flanger_pos = (flanger_pos + 1) % flanger_buffer_size;
+
 			//apply delay
 			if (params[P_DELAY_FEEDBACK].current > 0.001f) {
 				int len = std::clamp((int)(params[P_DELAY_TIME].current * sample_rate), 1, delay_buffer_size / 2);
