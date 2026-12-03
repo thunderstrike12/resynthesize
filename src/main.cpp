@@ -14,6 +14,7 @@ int main() {
 	SetTargetFPS(60);
 
 	resynth::g_app_font = LoadFontEx("../../../assets/Inter-VariableFont_opsz,wght.ttf", 32, nullptr, 0);
+
 	if (resynth::g_app_font.texture.id == 0) {
 		TraceLog(LOG_ERROR, "Failed to load font!");
 	}
@@ -22,9 +23,9 @@ int main() {
 	GuiSetStyle(DEFAULT, TEXT_SIZE, 14);
 	//GuiSetStyle(DEFAULT, TEXT_COLOR_NORMAL, ColorToInt(DARKGRAY));
 
-	resynth::App app;
-	app.Init();
-	while (!WindowShouldClose()) app.Update();
+	auto app = std::make_unique<resynth::App>();
+	app->Init();
+	while (!WindowShouldClose()) app->Update();
 
 	CloseAudioDevice();
 	CloseWindow();

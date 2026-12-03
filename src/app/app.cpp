@@ -231,11 +231,11 @@ namespace resynth {
 	}
 
 	void App::DrawSynthSection() {
-		const float py = 60.0f, ph = 250.0f;
-		const float py2 = 326.0f, ph2 = 250.0f;
-		const float py3 = 592.0f, ph3 = 250.0f;
-		const float py4 = 858.0f, ph4 = 250.0f;
-		const float py5 = 1124.0f, ph5 = 250.0f;
+		const float py = 60.0f, ph = 290.0f;   // row 1: sources, env, filter, scope
+		const float py2 = 366.0f, ph2 = 250.0f;   // row 2: filter envs, spectrum
+		const float py3 = 632.0f, ph3 = 250.0f;   // row 3: sampler, granular, delay, reverb
+		const float py4 = 898.0f, ph4 = 180.0f;   // row 4: LFOs
+		const float kpy = 1094.0f;                 // keyboard
 
 		auto Panel = [&](float x, float y, float w, float h, const char* title) {
 			DrawRectangleRec(Rectangle{ x, y, w, h }, Color{ 248, 248, 250, 255 });
@@ -259,11 +259,11 @@ namespace resynth {
 
 		Vector2 mouse = GetMousePosition();
 
-		auto ShapeRow = [&](float x, float y, WaveShape& target) {
+		auto ShapeRow = [&](float x, float y, float cell, WaveShape& target) {
 			const WaveShape shapes[4] = { SINE, SAW, SQUARE, TRIANGLE };
 			const char* names[4] = { "sine", "saw", "square", "tri" };
 			for (int i = 0; i < 4; i++) {
-				Rectangle r = { x + (float)i * 110, y, 104, 40 };
+				Rectangle r = { x + (float)i * cell, y, cell - 6, 38 };
 				bool active = target == shapes[i];
 				bool hover = CheckCollisionPointRec(mouse, r);
 				if (hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) target = shapes[i];
@@ -275,7 +275,7 @@ namespace resynth {
 
 				Vector2 ns = MeasureTextEx(g_app_font, names[i], 13, 1.0f);
 				DrawTextEx(g_app_font, names[i],
-					{ r.x + (104 - ns.x) * 0.5f, r.y + 13 }, 13, 1.0f,
+					{ r.x + (r.width - ns.x) * 0.5f, r.y + 12 }, 13, 1.0f,
 					active ? Color{ 40, 100, 175, 255 } : Color{ 130, 130, 140, 255 });
 			}
 			};
@@ -285,30 +285,33 @@ namespace resynth {
 		Panel(osx, py, osw, ph, "Oscillators");
 		{
 			const float sx = osx + 86, sw = 300;
-			float sy = py + 42;
 
 			DrawTextEx(g_app_font, "osc 1", { osx + 20, py + 52 }, 14, 1.0f, DARKGRAY);
-			ShapeRow(osx + 76, sy, synth.wave_shape);
-			sy += 48;
+			ShapeRow(osx + 76, py + 42, 118, synth.wave_shape);
 
-			DrawTextEx(g_app_font, "osc 2", { osx + 20, sy + 10 }, 14, 1.0f, DARKGRAY);
-			ShapeRow(osx + 76, sy, synth.wave_shape2);
-			sy += 54;
+			DrawTextEx(g_app_font, "osc 2", { osx + 20, py + 100 }, 14, 1.0f, DARKGRAY);
+			ShapeRow(osx + 76, py + 90, 118, synth.wave_shape2);
 
-			ModSlider(Rectangle{ sx, sy, sw, 20 }, "stereo", "%.0f%%", P_OSC_STEREO, 100.0f);  sy += 28;
-			ModSlider(Rectangle{ sx, sy, sw, 20 }, "amp", "%.0f%%", P_OSC_AMP, 100.0f);  sy += 28;
-			ModSlider(Rectangle{ sx, sy, sw, 20 }, "mix", "%.0f%%", P_OSC_MIX, 100.0f);  sy += 28;
-			ModSlider(Rectangle{ sx, sy, sw, 20 }, "detune", "%.1f ct", P_DETUNE);          sy += 28;
+			float sy = py + 144;
+			ModSlider(Rectangle{ sx, sy, sw, 20 }, "amp", "%.0f%%", P_OSC_AMP, 100.0f);    sy += 28;
+			ModSlider(Rectangle{ sx, sy, sw, 20 }, "mix", "%.0f%%", P_OSC_MIX, 100.0f);    sy += 28;
+			ModSlider(Rectangle{ sx, sy, sw, 20 }, "detune", "%.1f ct", P_DETUNE);             sy += 28;
+			ModSlider(Rectangle{ sx, sy, sw, 20 }, "stereo", "%.0f%%", P_OSC_STEREO, 100.0f); sy += 32;
 
 			GuiCheckBox(Rectangle{ sx, sy, 20, 20 }, "slide", &synth.slide);
-			GuiSliderBar(Rectangle{ sx + 140, sy, 160, 20 }, "speed",
+			GuiSliderBar(Rectangle{ sx + 130, sy, 170, 20 }, "speed",
 				TextFormat("%.2f", synth.slide_speed), &synth.slide_speed, 0.0f, 1.0f);
 		}
 
 		// ---- amp envelope -----------------------------------------------
 		const float ax = 596.0f, aw = 400.0f;
 		Panel(ax, py, aw, ph, "Amp Envelope");
-		EnvSliders(ax, aw, py + 52, synth.attack, synth.decay, synth.sustain, synth.release);
+		{
+			float y = EnvSliders(ax, aw, py + 52, synth.attack, synth.decay,
+				synth.sustain, synth.release);
+			ModSlider(Rectangle{ ax + 86, y + 20, aw - 150, 20 },
+				"master", "%.0f%%", P_AMPLITUDE, 100.0f);
+		}
 
 		// ---- filter -----------------------------------------------------
 		const float fx = 1012.0f, fw = 440.0f;
@@ -321,21 +324,21 @@ namespace resynth {
 			const float sx = fx + 86, sw = 280;
 			float sy = py + 96;
 
-			ModSlider(Rectangle{ sx, sy, sw, 20 }, "low cut", "hz", P_HP_CUTOFF);   sy += 28;
-			ModSlider(Rectangle{ sx, sy, sw, 20 }, "high cut", "hz", P_LP_CUTOFF);   sy += 28;
-			ModSlider(Rectangle{ sx, sy, sw, 20 }, "resonance", "%.2f", P_RESONANCE); sy += 28;
+			ModSlider(Rectangle{ sx, sy, sw, 20 }, "low cut", "hz", P_HP_CUTOFF);  sy += 28;
+			ModSlider(Rectangle{ sx, sy, sw, 20 }, "high cut", "hz", P_LP_CUTOFF);  sy += 28;
+			ModSlider(Rectangle{ sx, sy, sw, 20 }, "resonance", "%.2f", P_RESONANCE);  sy += 28;
 			ModSlider(Rectangle{ sx, sy, sw, 20 }, "drive", "%.0f%%", P_DRIVE, 100.0f);
 			GuiCheckBox(Rectangle{ fx + 56, sy, 20, 20 }, "", &synth.drive_enabled);
-			sy += 30;
+			sy += 34;
 
-			GuiCheckBox(Rectangle{ sx, sy, 20, 20 }, "invert", &synth.invert);
 			float poles_f = (float)synth.poles;
-			GuiSliderBar(Rectangle{ sx + 150, sy, 130, 20 }, "poles",
+			GuiSliderBar(Rectangle{ sx, sy, sw, 20 }, "poles",
 				TextFormat("%d", synth.poles), &poles_f, 1.0f, 4.0f);
 			synth.poles = std::clamp((int)poles_f, 1, 4);
-			sy += 28;
+			sy += 32;
 
-			GuiCheckBox(Rectangle{ sx, sy, 20, 20 }, "drive pre-filter",
+			GuiCheckBox(Rectangle{ sx, sy, 20, 20 }, "invert", &synth.invert);
+			GuiCheckBox(Rectangle{ sx + 130, sy, 20, 20 }, "drive pre-filter",
 				&synth.drive_before_filter);
 		}
 
@@ -356,7 +359,7 @@ namespace resynth {
 		{
 			float y = EnvSliders(20.0f, 400.0f, py2 + 52,
 				synth.hp_attack, synth.hp_decay, synth.hp_sustain, synth.hp_release);
-			GuiSliderBar(Rectangle{ 20.0f + 86, y + 8, 250, 20 }, "amount",
+			GuiSliderBar(Rectangle{ 106.0f, y + 12, 250, 20 }, "amount",
 				TextFormat("%+.2f", synth.hp_env_amount), &synth.hp_env_amount, -1.0f, 1.0f);
 		}
 
@@ -364,7 +367,7 @@ namespace resynth {
 		{
 			float y = EnvSliders(436.0f, 400.0f, py2 + 52,
 				synth.lp_attack, synth.lp_decay, synth.lp_sustain, synth.lp_release);
-			GuiSliderBar(Rectangle{ 436.0f + 86, y + 8, 250, 20 }, "amount",
+			GuiSliderBar(Rectangle{ 522.0f, y + 12, 250, 20 }, "amount",
 				TextFormat("%+.2f", synth.lp_env_amount), &synth.lp_env_amount, -1.0f, 1.0f);
 		}
 
@@ -394,7 +397,7 @@ namespace resynth {
 
 				for (int i = 0; i < settle + measure; i++) {
 					float in = sinf(phase);
-					float out = synth.filter(in, lp_coeff, hp_coeff, probe);
+					float out = synth.filter(in, lp_coeff, hp_coeff, probe.filter_state_l);
 					if (synth.invert) out = in - out;
 					if (i >= settle) peak = std::max(peak, fabsf(out));
 					phase += step;
@@ -402,7 +405,7 @@ namespace resynth {
 				}
 
 				fxs[p] = log10f(hz);
-				fys[p] = peak/* * synth.params[P_OSC_AMP].current*/;
+				fys[p] = peak;
 			}
 
 			synth.fill_live_spectrum();
@@ -421,10 +424,10 @@ namespace resynth {
 		}
 
 		// ---- sampler ----------------------------------------------------
-		const float smx = 20.0f, smw = 560.0f;
+		const float smx = 20.0f, smw = 540.0f;
 		Panel(smx, py3, smw, ph3, "Sampler");
 		{
-			if (GuiButton(Rectangle{ smx + 20, py3 + 40, 120, 26 }, "Load Sample...")) {
+			if (GuiButton(Rectangle{ smx + 20, py3 + 40, 118, 26 }, "Load Sample...")) {
 				const char* filter_patterns[2] = { "*.wav", "*.mp3" };
 				const char* selected = tinyfd_openFileDialog(
 					"Select Sample", "", 2, filter_patterns, "Audio files", 0);
@@ -434,7 +437,7 @@ namespace resynth {
 					synth.sample.load(sample_path);
 				}
 			}
-			if (GuiButton(Rectangle{ smx + 420, py3 + 40, 120, 26 }, "Load into keys"))
+			if (GuiButton(Rectangle{ smx + 402, py3 + 40, 118, 26 }, "Load into keys"))
 				synth.load_sample_into_keys();
 
 			const char* shown = "no sample loaded";
@@ -443,7 +446,7 @@ namespace resynth {
 				for (const char* p = sample_path; *p; p++)
 					if (*p == '\\' || *p == '/') shown = p + 1;
 			}
-			DrawTextEx(g_app_font, shown, { smx + 152, py3 + 40 }, 13, 1.0f,
+			DrawTextEx(g_app_font, shown, { smx + 146, py3 + 38 }, 13, 1.0f,
 				synth.sample.samples.empty() ? Color{ 170,170,180,255 } : DARKGRAY);
 
 			if (!synth.sample.samples.empty()) {
@@ -451,13 +454,12 @@ namespace resynth {
 					/ (float)std::max(synth.sample.sample_rate, 1);
 				DrawTextEx(g_app_font,
 					TextFormat("%.2f s   %d Hz", secs, synth.sample.sample_rate),
-					{ smx + 152, py3 + 56 }, 12, 1.0f, Color{ 150, 150, 160, 255 });
+					{ smx + 146, py3 + 56 }, 12, 1.0f, Color{ 150, 150, 160, 255 });
 			}
 
-			const float c1 = smx + 92, c2 = smx + 330, w = 150;
-			float sy = py3 + 80;
+			const float c1 = smx + 86, c2 = smx + 316, w = 140;
+			float sy = py3 + 84;
 
-			ModSlider(Rectangle{ c1, sy, w, 20 }, "stereo", "%.0f%%", P_SAMPLE_STEREO, 100.0f);		sy += 28;
 			ModSlider(Rectangle{ c1, sy, w, 20 }, "amp", "%.0f%%", P_SAMPLE_AMP, 100.0f);
 			{
 				float root_f = (float)synth.sample_root_key;
@@ -469,13 +471,14 @@ namespace resynth {
 			}
 			sy += 28;
 
-			ModSlider(Rectangle{ c1, sy, w, 20 }, "start", "%.0f%%", P_SAMPLE_START, 100.0f);
+			ModSlider(Rectangle{ c1, sy, w, 20 }, "stereo", "%.0f%%", P_SAMPLE_STEREO, 100.0f);
 			GuiSliderBar(Rectangle{ c2, sy, w, 20 }, "length",
 				TextFormat("%.0f%%", synth.sample_length * 100.0f),
 				&synth.sample_length, 0.01f, 1.0f);
-			sy += 32;
+			sy += 28;
 
-			GuiCheckBox(Rectangle{ c1, sy, 20, 20 }, "loop", &synth.sample_loop);
+			ModSlider(Rectangle{ c1, sy, w, 20 }, "start", "%.0f%%", P_SAMPLE_START, 100.0f);
+			GuiCheckBox(Rectangle{ c2, sy, 20, 20 }, "loop", &synth.sample_loop);
 			sy += 28;
 
 			if (synth.sample_loop) {
@@ -488,17 +491,14 @@ namespace resynth {
 		}
 
 		// ---- granular ---------------------------------------------------
-		const float grx = 596.0f, grw = 560.0f;
+		const float grx = 576.0f, grw = 560.0f;
 		Panel(grx, py3, grw, ph3, "Granular");
 		{
 			const float c1 = grx + 92, c2 = grx + 330, w = 150;
-			float sy = py3 + 44;
-
-			ModSlider(Rectangle{ c2, sy, w, 20 }, "stereo", "%.2f r", P_GRAIN_STEREO);
-			sy += 28;
+			float sy = py3 + 40;
 
 			ModSlider(Rectangle{ c1, sy, w, 20 }, "amp", "%.0f%%", P_GRAIN_AMP, 100.0f);
-			ModSlider(Rectangle{ c2, sy, w, 20 }, "rate", "%.2f g/s", P_GRAIN_RATE);
+			ModSlider(Rectangle{ c2, sy, w, 20 }, "rate", "%.0f g/s", P_GRAIN_RATE);
 			sy += 28;
 
 			ModSlider(Rectangle{ c1, sy, w, 20 }, "position", "%.0f%%", P_GRAIN_POS, 100.0f);
@@ -511,59 +511,151 @@ namespace resynth {
 
 			ModSlider(Rectangle{ c1, sy, w, 20 }, "shape", "%.2f", P_GRAIN_SHAPE);
 			ModSlider(Rectangle{ c2, sy, w, 20 }, "tilt", "%.2f", P_GRAIN_TILT);
-			sy += 30;
+			sy += 28;
+
+			ModSlider(Rectangle{ c1, sy, w, 20 }, "stereo", "%.0f%%", P_GRAIN_STEREO, 100.0f);
 
 			int overlap = (int)ceilf(synth.params[P_GRAIN_RATE].current
 				* synth.params[P_GRAIN_LIFE].current);
 			bool over = overlap > grain_amount;
 			DrawTextEx(g_app_font,
 				TextFormat("~%d overlapping  (pool %d)", overlap, grain_amount),
-				{ grx + 20, sy + 14 }, 13, 1.0f,
+				{ c2, sy + 4 }, 13, 1.0f,
 				over ? MAROON : Color{ 150, 150, 160, 255 });
+			sy += 32;
 
-			DrawGrainEnv(Rectangle{ grx + 190, sy, grw - 210, 44 },
+			DrawGrainEnv(Rectangle{ grx + 20, sy, grw - 40, 44 },
 				synth.params[P_GRAIN_SHAPE].current, synth.params[P_GRAIN_TILT].current,
 				synth.params[P_GRAIN_RATE].current, synth.params[P_GRAIN_LIFE].current);
 		}
 
-		// ---- delay ------------------------------------------------------
-		const float dlx = 1172.0f, dlw = 340.0f;
-		Panel(dlx, py3, dlw, ph3, "Delay");
+		// ---- effects ----------------------------------------------------
+		const float fxx = 1152.0f, fxw = 560.0f;
+		Panel(fxx, py3, fxw, ph3, "Effects");
 		{
-			const float sx = dlx + 100, sw = 200;
-			float sy = py3 + 48;
+			const float pad = (float)GuiGetStyle(TOGGLE, GROUP_PADDING);
+			const float tw = (fxw - 48 - pad * 3.0f) / 4.0f;
 
-			ModSlider(Rectangle{ sx, sy, sw, 20 }, "stereo", "%.0f%%", P_DELAY_STEREO, 100.0f);      sy += 28;
-			ModSlider(Rectangle{ sx, sy, sw, 20 }, "amp", "%.0f%%", P_DELAY_AMP, 100.0f);      sy += 28;
-			ModSlider(Rectangle{ sx, sy, sw, 20 }, "time", "%.0f ms", P_DELAY_TIME, 1000.0f);   sy += 28;
-			ModSlider(Rectangle{ sx, sy, sw, 20 }, "feedback", "%.0f%%", P_DELAY_FEEDBACK, 100.0f); sy += 34;
+			GuiToggleGroup(Rectangle{ fxx + 24, py3 + 36, tw, 22 },
+				"Delay;Reverb;Chorus;Comp", &fx_tab);
 
-			float fb = synth.params[P_DELAY_FEEDBACK].current;
-			if (fb > 0.001f) {
-				float repeats = logf(0.001f) / logf(std::max(fb, 0.001f));
-				DrawTextEx(g_app_font,
-					TextFormat("~%.0f repeats   tail %.1f s",
-						repeats, repeats * synth.params[P_DELAY_TIME].current),
-					{ dlx + 24, sy }, 13, 1.0f, Color{ 150, 150, 160, 255 });
+			// dot on any tab whose effect is actually doing something
+			auto TabDot = [&](int idx, float amt) {
+				if (amt > 0.001f)
+					DrawCircle((int)(fxx + 24 + (tw + pad) * idx + tw - 8),
+						(int)(py3 + 42), 3, Color{ 90, 180, 120, 255 });
+				};
+			TabDot(0, synth.params[P_DELAY_AMP].current);
+			TabDot(1, synth.params[P_REVERB_AMP].current);
+			TabDot(2, synth.params[P_CHORUS_AMP].current);
+			TabDot(3, synth.gain_reduction_db > 0.1f ? 1.0f : 0.0f);
+
+			const float sx = fxx + 110, sw = 380;
+			float sy = py3 + 76;
+			const float tx = fxx + 26;   // readout column
+
+			if (fx_tab == 0) {
+				ModSlider(Rectangle{ sx, sy, sw, 20 }, "amp", "%.0f%%", P_DELAY_AMP, 100.0f);      sy += 28;
+				ModSlider(Rectangle{ sx, sy, sw, 20 }, "time", "%.0f ms", P_DELAY_TIME, 1000.0f);    sy += 28;
+				ModSlider(Rectangle{ sx, sy, sw, 20 }, "feedback", "%.0f%%", P_DELAY_FEEDBACK, 100.0f); sy += 28;
+				ModSlider(Rectangle{ sx, sy, sw, 20 }, "stereo", "%.0f%%", P_DELAY_STEREO, 100.0f);   sy += 36;
+
+				float fb = synth.params[P_DELAY_FEEDBACK].current;
+				if (fb > 0.001f) {
+					float repeats = logf(0.001f) / logf(std::max(fb, 0.001f));
+					DrawTextEx(g_app_font,
+						TextFormat("~%.0f repeats   tail %.1f s",
+							repeats, repeats * synth.params[P_DELAY_TIME].current),
+						{ tx, sy }, 13, 1.0f, Color{ 150, 150, 160, 255 });
+				}
+				sy += 20;
+
+				if (synth.params[P_DELAY_TIME].current * synth.sample_rate > (float)delay_buffer_size) {
+					DrawTextEx(g_app_font,
+						TextFormat("buffer holds %.2f s max",
+							(float)delay_buffer_size / (float)synth.sample_rate),
+						{ tx, sy }, 13, 1.0f, MAROON);
+				}
 			}
-			sy += 20;
+			else if (fx_tab == 1) {
+				ModSlider(Rectangle{ sx, sy, sw, 20 }, "amp", "%.0f%%", P_REVERB_AMP, 100.0f);      sy += 28;
+				ModSlider(Rectangle{ sx, sy, sw, 20 }, "feedback", "%.0f%%", P_REVERB_FEEDBACK, 100.0f); sy += 28;
+				ModSlider(Rectangle{ sx, sy, sw, 20 }, "damp", "%.0f%%", P_REVERB_DAMP, 100.0f);     sy += 36;
 
-			if (synth.params[P_DELAY_TIME].current * synth.sample_rate > (float)delay_buffer_size) {
-				DrawTextEx(g_app_font,
-					TextFormat("buffer holds %.2f s max",
-						(float)delay_buffer_size / (float)synth.sample_rate),
-					{ dlx + 24, sy }, 13, 1.0f, MAROON);
+				float rfb = synth.params[P_REVERB_FEEDBACK].current;
+				if (rfb > 0.001f) {
+					float per = 1617.0f / (float)synth.sample_rate;   // longest comb
+					float tail = per * logf(0.001f) / logf(std::max(rfb, 0.001f));
+					DrawTextEx(g_app_font, TextFormat("decay ~%.2f s", tail),
+						{ tx, sy }, 13, 1.0f, Color{ 150, 150, 160, 255 });
+				}
+				sy += 20;
+
+				if (synth.params[P_REVERB_FEEDBACK].current > 0.92f) {
+					DrawTextEx(g_app_font, "feedback near runaway",
+						{ tx, sy }, 13, 1.0f, MAROON);
+				}
 			}
-			sy += 20;
+			else if (fx_tab == 2) {
+				ModSlider(Rectangle{ sx, sy, sw, 20 }, "amp", "%.0f%%", P_CHORUS_AMP, 100.0f);    sy += 28;
+				ModSlider(Rectangle{ sx, sy, sw, 20 }, "rate", "%.2f Hz", P_CHORUS_RATE);           sy += 28;
+				ModSlider(Rectangle{ sx, sy, sw, 20 }, "depth", "%.1f ms", P_CHORUS_DEPTH, 1000.0f); sy += 28;
+				ModSlider(Rectangle{ sx, sy, sw, 20 }, "base", "%.0f ms", P_CHORUS_BASE, 1000.0f);  sy += 28;
 
-			ModSlider(Rectangle{ sx, sy, sw, 20 }, "amp", "%.0f%%", P_REVERB_AMP, 100.0f); sy += 28;
-			ModSlider(Rectangle{ sx, sy, sw, 20 }, "damp", "%.0f%%", P_REVERB_DAMP, 100.0f); sy += 28;	
-			ModSlider(Rectangle{ sx, sy, sw, 20 }, "feedback", "%.0f%%", P_REVERB_FEEDBACK, 100.0f); sy += 28;
+				{
+					float v = synth.params[P_CHORUS_VOICES].base;
+					GuiSliderBar(Rectangle{ sx, sy, sw, 20 }, "voices",
+						TextFormat("%d", (int)(v + 0.5f)), &v, 1.0f, (float)max_chorus_voices);
+					synth.params[P_CHORUS_VOICES].base = v;
+				}
+				sy += 36;
+
+				float base = synth.params[P_CHORUS_BASE].current;
+				float dep = synth.params[P_CHORUS_DEPTH].current;
+				float rate = synth.params[P_CHORUS_RATE].current;
+
+				float swing = dep * 2.0f * PI * rate;
+				DrawTextEx(g_app_font,
+					TextFormat("%.0f - %.0f ms   +/- %.0f cents",
+						(base - dep) * 1000.0f, (base + dep) * 1000.0f,
+						1200.0f * log2f(1.0f + swing)),
+					{ tx, sy }, 13, 1.0f, Color{ 150, 150, 160, 255 });
+				sy += 20;
+
+				if (base - dep < 0.002f) {
+					DrawTextEx(g_app_font, "depth exceeds base",
+						{ tx, sy }, 13, 1.0f, MAROON);
+				}
+			}
+			else {
+				ModSlider(Rectangle{ sx, sy, sw, 20 }, "thresh", "%.1f dB", P_COMPRESSOR_THRESHOLD);        sy += 28;
+				ModSlider(Rectangle{ sx, sy, sw, 20 }, "ratio", "%.1f:1", P_COMPRESSOR_RATIO);            sy += 28;
+				ModSlider(Rectangle{ sx, sy, sw, 20 }, "attack", "%.1f ms", P_COMPRESSOR_ATTACK, 1000.0f);  sy += 28;
+				ModSlider(Rectangle{ sx, sy, sw, 20 }, "release", "%.0f ms", P_COMPRESSOR_RELEASE, 1000.0f); sy += 28;
+				ModSlider(Rectangle{ sx, sy, sw, 20 }, "makeup", "%.1f dB", P_COMPRESSOR_MAKEUP);           sy += 36;
+
+				float gr = std::clamp(synth.gain_reduction_db, 0.0f, 24.0f);
+				Rectangle bar = { tx, sy, fxw - 52, 14 };
+				DrawRectangleRec(bar, Color{ 30, 30, 36, 255 });
+				DrawRectangle((int)bar.x, (int)bar.y, (int)(bar.width * gr / 24.0f), (int)bar.height,
+					gr > 12.0f ? ORANGE : Color{ 90, 180, 120, 255 });
+				DrawRectangleLinesEx(bar, 1, Color{ 60, 60, 70, 255 });
+				sy += 20;
+
+				DrawTextEx(g_app_font, TextFormat("-%.1f dB reduction", gr),
+					{ tx, sy }, 13, 1.0f, Color{ 150, 150, 160, 255 });
+				sy += 18;
+
+				if (synth.params[P_COMPRESSOR_ATTACK].current < 0.002f) {
+					DrawTextEx(g_app_font, "fast attack - may distort bass",
+						{ tx, sy }, 13, 1.0f, MAROON);
+				}
+			}
 		}
 
 		// ---- LFOs -------------------------------------------------------
-		const float lfx = 20.0f, lfw = 1878.0f, lfh = 150.0f;
-		Panel(lfx, py4, lfw, lfh, "LFOs");
+		const float lfx = 20.0f, lfw = 1878.0f;
+		Panel(lfx, py4, lfw, ph4, "LFOs");
 		{
 			const float col_w = (lfw - 40.0f) / (float)max_lfos;
 
@@ -573,10 +665,14 @@ namespace resynth {
 				const float cw = col_w - 16.0f;
 
 				DrawTextEx(g_app_font, TextFormat("LFO %d", l + 1),
-					{ cx, py4 + 36 }, 14, 1.0f, DARKGRAY);
+					{ cx, py4 + 34 }, 14, 1.0f, DARKGRAY);
 
-				// ---- waveform strip with a live playhead
-				Rectangle wr = { cx, py4 + 56, cw, 40 };
+				if (GuiButton(Rectangle{ cx + cw - 46, py4 + 32, 46, 16 }, "clear")) {
+					for (int i = 0; i < max_routings; i++)
+						if (synth.routings[i].lfo == l) synth.routings[i] = Routing{};
+				}
+
+				Rectangle wr = { cx, py4 + 54, cw, 38 };
 				DrawRectangleRec(wr, Color{ 252, 252, 254, 255 });
 
 				Vector2 prev{};
@@ -589,19 +685,16 @@ namespace resynth {
 					prev = p;
 				}
 
-				float ph = lfo.phase / (2.0f * PI);
-				BeginScissorMode(cx, py4 + 56, cw, 40);
-				DrawLineEx({ wr.x + ph * wr.width, wr.y },
-					{ wr.x + ph * wr.width, wr.y + wr.height },
+				float ph_u = lfo.phase / (2.0f * PI);
+				DrawLineEx({ wr.x + ph_u * wr.width, wr.y },
+					{ wr.x + ph_u * wr.width, wr.y + wr.height },
 					1.5f, Color{ 235, 140, 60, 200 });
 				DrawRectangleLinesEx(wr, 1, Color{ 200, 200, 208, 255 });
-				EndScissorMode();
 
-				// ---- shape buttons
 				const WaveShape shapes[4] = { SINE, SAW, SQUARE, TRIANGLE };
 				const char* names[4] = { "sin", "saw", "sqr", "tri" };
 				for (int i = 0; i < 4; i++) {
-					Rectangle br = { cx + i * (cw / 4.0f), py4 + 100, cw / 4.0f - 4, 20 };
+					Rectangle br = { cx + i * (cw / 4.0f), py4 + 98, cw / 4.0f - 4, 20 };
 					bool active = lfo.shape == shapes[i];
 					bool hover = CheckCollisionPointRec(mouse, br);
 					if (hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) lfo.shape = shapes[i];
@@ -616,14 +709,14 @@ namespace resynth {
 						active ? Color{ 40, 100, 175, 255 } : Color{ 130, 130, 140, 255 });
 				}
 
-				// ---- rate, log-mapped so slow and fast are both reachable
-				float u = log10f(std::max(lfo.frequency, 0.01f) / 0.05f) / log10f(40.0f / 0.05f);
-				u = std::clamp(u, 0.0f, 1.0f);
-				GuiSliderBar(Rectangle{ cx + 30, py4 + 126, cw - 66, 18 }, "rate",
-					TextFormat("%.2f Hz", lfo.frequency), &u, 0.0f, 1.0f);
-				lfo.frequency = 0.05f * powf(40.0f / 0.05f, u);
+				//float u = log10f(std::max(synth.params[PARAM_COUNT + l].base, 0.01f) / 0.05f) / log10f(40.0f / 0.05f);
+				//u = std::clamp(u, 0.0f, 1.0f);
+				//GuiSliderBar(Rectangle{ cx + 30, py4 + 124, cw - 66, 18 }, "rate",
+				//	TextFormat("%.2f Hz", lfo.frequency), &u, 0.0f, 1.0f);
+				//lfo.frequency = 0.05f * powf(40.0f / 0.05f, u);
 
-				// ---- what this LFO is driving, and a clear-all
+				ModSlider(Rectangle{ cx + 30, py4 + 124, cw - 66, 18 }, "rate", "%.0f%%", (ParamId)(PARAM_COUNT + l), 100.0f);
+
 				std::string dests;
 				int count = 0;
 				for (int i = 0; i < max_routings; i++) {
@@ -633,20 +726,15 @@ namespace resynth {
 					dests += synth.params[rt.param].name;
 					count++;
 				}
-				DrawTextEx(g_app_font,
-					count ? dests.c_str() : "not routed",
+				BeginScissorMode((int)cx, (int)(py4 + 148), (int)cw, 18);
+				DrawTextEx(g_app_font, count ? dests.c_str() : "not routed",
 					{ cx, py4 + 150 }, 12, 1.0f,
 					count ? Color{ 130, 130, 140, 255 } : Color{ 185, 185, 195, 255 });
-
-				if (count && GuiButton(Rectangle{ cx + cw - 50, py4 + 36, 50, 16 }, "clear")) {
-					for (int i = 0; i < max_routings; i++)
-						if (synth.routings[i].lfo == l) synth.routings[i] = Routing{};
-				}
+				EndScissorMode();
 			}
 		}
 
 		// ---- keyboard ---------------------------------------------------
-		const float kpy = py4 + ph4 - 80;
 		const float ex = 20.0f;
 		DrawTextEx(g_app_font, "Keyboard", { ex, kpy }, 16, 1.0f, DARKGRAY);
 

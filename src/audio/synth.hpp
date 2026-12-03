@@ -9,6 +9,8 @@ const int key_amount = 88;
 const int live_spectrum_window_size = 4096;
 const int grain_amount = 20;
 const int delay_buffer_size = 96000;
+const int chorus_buffer_size = 4096;
+const int max_chorus_voices = 8;
 
 namespace resynth {
 	enum EnvelopeStage {
@@ -25,6 +27,11 @@ namespace resynth {
 		SQUARE,
 		TRIANGLE
 	};
+	struct FilterState {
+		float lp_last[4] = {};
+		float hp_last[4] = {};
+		float out_last = 0.0f;
+	};
 	struct Grain {
 		double pos;        // read position in the sample
 		int    age;        // samples since birth
@@ -36,6 +43,7 @@ namespace resynth {
 	constexpr int max_lfos = 8;
 	constexpr int max_routings = 64;
 
+	// lfo frequency is also modulated, it is accessed by max params + lfo index
 	enum ParamId {
 		P_LP_CUTOFF, P_HP_CUTOFF, P_RESONANCE, 
 		P_DRIVE,
@@ -48,29 +56,29 @@ namespace resynth {
 		P_SAMPLE_START, P_SAMPLE_LOOP_START, P_SAMPLE_AMP, P_SAMPLE_STEREO,
 		P_DELAY_AMP,P_DELAY_TIME, P_DELAY_FEEDBACK,  P_DELAY_STEREO,
 		P_REVERB_AMP, P_REVERB_FEEDBACK, P_REVERB_DAMP,
+		P_CHORUS_AMP, P_CHORUS_RATE, P_CHORUS_DEPTH, P_CHORUS_BASE, P_CHORUS_VOICES,
+		P_COMPRESSOR_THRESHOLD, P_COMPRESSOR_RATIO, P_COMPRESSOR_ATTACK, P_COMPRESSOR_RELEASE, P_COMPRESSOR_MAKEUP,
 		P_AMPLITUDE,
 		PARAM_COUNT
 	};
 
 	struct Param {
 		const char* name = "";
-		float base = 0.0f;				// the slider owns this
+		float base = 0.0f;				// the ui changes this
 		float lo = 0.0f, hi = 1.0f;
-		float current = 0.0f;			// Render writes this every sample; UI only reads it
+		float current = 0.0f;			// base + modulation, audio thread reads this
 	};
 
 	struct LFO {
-		float     frequency = 1.0f;     // Hz
 		WaveShape shape = SINE;
-		float     phase = 0.0f;         // audio thread only
-		float     value = 0.0f;         // audio thread writes, UI reads for display
-		bool      retrigger = false;    // reset phase on note-on
+		float     phase = 0.0f;
+		float     value = 0.0f;
 	};
 
 	struct Routing {
 		int   lfo = -1;                 // -1 = empty slot
 		int   param = -1;
-		float depth = 0.0f;             // -1..1, fraction of the param's range
+		float depth = 0.0f;
 	};
 
 	class Key {
@@ -96,9 +104,8 @@ namespace resynth {
 		float phase2 = 0.0f;
 
 		// filter state
-		float out_last = 0.0f;
-		float lp_last[4] = {};
-		float hp_last[4] = {};
+		FilterState filter_state_l;
+		FilterState filter_state_r;
 		float lp_cutoff_adsr_state = 0.0f;
 		float hp_cutoff_adsr_state = 0.0f;
 		EnvelopeStage lp_cutoff_stage = IDLE;
@@ -114,8 +121,9 @@ namespace resynth {
 			phase = o.phase;
 			phase2 = o.phase2;
 
-			out_last = o.out_last;
-			for (int i = 0; i < 4; i++) { lp_last[i] = o.lp_last[i]; hp_last[i] = o.hp_last[i]; }
+			filter_state_l = o.filter_state_l;
+			filter_state_r = o.filter_state_r;
+
 
 			lp_cutoff_stage = o.lp_cutoff_stage;
 			hp_cutoff_stage = o.hp_cutoff_stage;
@@ -134,7 +142,7 @@ namespace resynth {
 
 		float oscillate(float phase, WaveShape shape);
 		void envelope(EnvelopeStage& stage, float& level, float attack_step, float decay_step, float sustain_level, float release_step);
-		float filter(float in, float lp_coeff, float hp_coeff, Key& key);
+		float filter(float in, float lp_coeff, float hp_coeff, FilterState& key);
 
 		void fill_preview_graph(int resolution, int cycles);
 		void fill_live_spectrum();
@@ -158,7 +166,7 @@ namespace resynth {
 		WaveShape wave_shape2 = SAW;
 
 		// modulation parameters
-		Param   params[PARAM_COUNT];
+		Param   params[PARAM_COUNT + max_lfos];
 		LFO     lfos[max_lfos];
 		Routing routings[max_routings];
 		int     routing_count = 0;
@@ -169,7 +177,18 @@ namespace resynth {
 		int   find_routing(int lfo, int param) const;
 		void  set_routing(int lfo, int param, float depth);
 
+		float chorus_read(float delay_seconds, int ch);
+
+		// dB parameters
+		float peak_follower = 0.0f;
+		float db = 0.0f;
+		float gain_reduction_db = 0.0f;
+
 		// effect parameters
+		float chorus_buffer[chorus_buffer_size * 2];
+		int chorus_pos = 0; 
+		float chorus_phase = 0.0f;
+
 		float delay_buffer[delay_buffer_size];
 		int delay_buffer_pos = 0.0f;
 

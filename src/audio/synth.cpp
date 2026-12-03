@@ -66,7 +66,7 @@ namespace resynth {
 		params[P_OSC_AMP] = { "osc amp",     1.0f,   0.0f,   2.0f,   1.0f };
 		params[P_OSC_MIX] = { "osc mix",     0.5f,   0.0f,   1.0f,   0.5f };
 		params[P_OSC_STEREO] = { "osc stereo",  0.0f,   0.0f,   1.0f,   0.5f };
-		params[P_GRAIN_RATE] = { "rate",       20.0f,   0.0f, 20.0f,  50.0f };
+		params[P_GRAIN_RATE] = { "rate",       20.0f,   0.0f, 100.0f,  50.0f };
 		params[P_GRAIN_POS] = { "position",    0.3f,   0.0f,   1.0f,   0.3f };
 		params[P_GRAIN_POS_SPRAY] = { "pos spray",   0.1f,   0.0f,   1.0f,   0.1f };
 		params[P_GRAIN_LIFE] = { "life",        0.08f,  0.005f, 0.5f,   0.08f };
@@ -83,7 +83,24 @@ namespace resynth {
 		params[P_DELAY_FEEDBACK] = { "feedback",    0.35f,  0.0f,   0.95f,  0.35f };
 		params[P_DELAY_AMP] = { "delay amp",   0.0f,   0.0f,   1.0f,   0.0f };
 		params[P_DELAY_STEREO] = { "delay stereo", 0.0f,   0.0f,   1.0f,   0.5f };
+		params[P_CHORUS_AMP] = { "chorus amp",   0.0f,  0.0f,  1.0f,  0.0f };
+		params[P_CHORUS_RATE] = { "chorus rate",  0.6f,  0.05f, 5.0f,  0.6f };
+		params[P_CHORUS_DEPTH] = { "chorus depth", 0.003f, 0.0f, 0.010f, 0.003f };
+		params[P_CHORUS_BASE] = { "chorus base",  0.020f, 0.005f, 0.040f, 0.020f };
+		params[P_CHORUS_VOICES] = { "voices",       3.0f,  1.0f,  (float)max_chorus_voices, 3.0f };
+		params[P_COMPRESSOR_THRESHOLD] = { "threshold", -12.0f, -60.0f,  0.0f,  -12.0f };
+		params[P_COMPRESSOR_RATIO] = { "ratio",       4.0f,   1.0f, 20.0f,   4.0f };
+		params[P_COMPRESSOR_ATTACK] = { "attack",    0.005f, 0.0001f, 0.100f, 0.005f };
+		params[P_COMPRESSOR_RELEASE] = { "release",   0.080f, 0.010f,  0.500f, 0.080f };
+		params[P_COMPRESSOR_MAKEUP] = { "makeup",      0.0f,   0.0f,  24.0f,   0.0f };
 		params[P_AMPLITUDE] = { "amplitude",   0.15f,  0.0f,   1.0f,   0.15f };
+
+		static const char* lfo_names[8] = {
+			"lfo 1 freq", "lfo 2 freq", "lfo 3 freq", "lfo 4 freq",
+			"lfo 5 freq", "lfo 6 freq", "lfo 7 freq", "lfo 8 freq"
+		};
+		for (int i = 0; i < max_lfos; i++)
+			params[PARAM_COUNT + i] = { lfo_names[i], 1.0f, 0.01f, 20.0f, 1.0f };
 	}
 
 	void Synth::apply_modulation()
@@ -91,11 +108,11 @@ namespace resynth {
 		for (int i = 0; i < max_lfos; i++)
 		{
 			LFO& lfo = lfos[i];
-			lfo.phase += 2.0f * PI * lfo.frequency / (float)sample_rate;
+			lfo.phase += 2.0f * PI * params[PARAM_COUNT + i].current / (float)sample_rate;
 			if (lfo.phase > 2.0f * PI) lfo.phase -= 2.0f * PI;
 			lfo.value = oscillate(lfo.phase, lfo.shape);
 		}
-		for (int i = 0; i < PARAM_COUNT; i++)
+		for (int i = 0; i < PARAM_COUNT + max_lfos; i++)
 		{
 			params[i].current = params[i].base;
 		}
@@ -103,7 +120,7 @@ namespace resynth {
 		{
 			const Routing& r = routings[i];
 			if (r.lfo < 0 || r.lfo >= max_lfos) continue;
-			if (r.param < 0 || r.param >= PARAM_COUNT) continue;
+			if (r.param < 0 || r.param >= PARAM_COUNT + max_lfos) continue;
 			const LFO& lfo = lfos[r.lfo];
 			float lfo_value = lfo.value;
 			params[r.param].current += lfo_value * r.depth * (params[r.param].hi - params[r.param].lo);
@@ -135,6 +152,18 @@ namespace resynth {
 				return;
 			}
 		}
+	}
+
+	float Synth::chorus_read(float delay_seconds, int ch) {
+		float read = chorus_pos - delay_seconds * sample_rate;
+		while (read < 0) read += chorus_buffer_size;
+
+		int   i0 = (int)read;
+		float f = read - i0;
+		int   i1 = (i0 + 1) % chorus_buffer_size;
+
+		return chorus_buffer[i0 * 2 + ch] * (1.0f - f)
+			+ chorus_buffer[i1 * 2 + ch] * f;
 	}
 
 	float Synth::oscillate(float phase, WaveShape shape)
@@ -195,22 +224,23 @@ namespace resynth {
 		}
 	}
 
-	float Synth::filter(float in, float lp_coeff, float hp_coeff, Key& key)
+	float Synth::filter(float in, float lp_coeff, float hp_coeff, FilterState& state)
 	{
 		float sig = in;
 		//beware of high resonance cuasing this clamp to be nessecary
 		//key.out_last = std::clamp(sig, -4.0f, 4.0f);
 		//if (!std::isfinite(key.out_last)) key.out_last = 0.0f;
-		sig -= key.out_last * params[P_RESONANCE].current;
+		
+		sig -= state.out_last * params[P_RESONANCE].current;
 		for (int i = 0; i < poles; i++)
 		{
-			key.hp_last[i] = key.hp_last[i] + (sig - key.hp_last[i]) * hp_coeff;
-			sig = sig - key.hp_last[i];
+			state.hp_last[i] = state.hp_last[i] + (sig - state.hp_last[i]) * hp_coeff;
+			sig = sig - state.hp_last[i];
 
-			key.lp_last[i] = key.lp_last[i] + (sig - key.lp_last[i]) * lp_coeff;
-			sig = key.lp_last[i];
+			state.lp_last[i] = state.lp_last[i] + (sig - state.lp_last[i]) * lp_coeff;
+			sig = state.lp_last[i];
 		}
-		key.out_last = sig;
+		state.out_last = sig;
 		return sig;
 	}
 
@@ -231,6 +261,9 @@ namespace resynth {
 	}
 
 	void Synth::Render(float* out, int frames) {
+		float atk_coeff = 1.0f - expf(-1.0f / (params[P_COMPRESSOR_ATTACK].current * sample_rate));
+		float rel_coeff = 1.0f - expf(-1.0f / (params[P_COMPRESSOR_RELEASE].current * sample_rate));
+		float makeup_db = params[P_COMPRESSOR_MAKEUP].current;
 		for (int i = 0; i < frames * 2.0f; i++) out[i] = 0.0f;
 		for (int k = 0; k < 88; k++) {
 			apply_modulation();
@@ -389,8 +422,8 @@ namespace resynth {
 					in_tot_l = tanhf(in_tot_l * d) / tanhf(d);
 					in_tot_r = tanhf(in_tot_r * d) / tanhf(d);
 				}
-				float curr_l = filter(in_tot_l, lp_coeff, hp_coeff, key);
-				float curr_r = filter(in_tot_r, lp_coeff, hp_coeff, key);
+				float curr_l = filter(in_tot_l, lp_coeff, hp_coeff, key.filter_state_l);
+				float curr_r = filter(in_tot_r, lp_coeff, hp_coeff, key.filter_state_r);
 				if (invert) curr_l = in_tot_l - curr_l;
 				if (invert) curr_r = in_tot_r - curr_r;
 				if (!drive_before_filter && drive_enabled) curr_l = tanhf(curr_l * d) / tanhf(d);
@@ -407,6 +440,36 @@ namespace resynth {
 			}
 		}
 		for (int i = 0; i < frames; i++) {
+			// --- chorus ---------------------------------------------------------
+			chorus_buffer[chorus_pos * 2] = out[i * 2];
+			chorus_buffer[chorus_pos * 2 + 1] = out[i * 2 + 1];
+
+			if (params[P_CHORUS_AMP].current > 0.001f) {
+				int   voices = std::clamp((int)(params[P_CHORUS_VOICES].current + 0.5f), 1, max_chorus_voices);
+				float base = params[P_CHORUS_BASE].current;
+				float depth = params[P_CHORUS_DEPTH].current;
+				float amp = params[P_CHORUS_AMP].current * params[P_AMPLITUDE].current / voices;
+
+				float wet_l = 0.0f, wet_r = 0.0f;
+
+				for (int j = 0; j < voices; j++) {
+					float off = chorus_phase + j * 2.0f * PI / voices;
+
+					float dl = base + depth * sinf(off);
+					float dr = base + depth * sinf(off + PI * 0.5f);  // 90 deg apart -> width
+
+					wet_l += chorus_read(dl, 0);
+					wet_r += chorus_read(dr, 1);
+				}
+
+				out[i * 2] += wet_l * amp;
+				out[i * 2 + 1] += wet_r * amp;
+			}
+
+			chorus_phase += 2.0f * PI * params[P_CHORUS_RATE].current / sample_rate;
+			if (chorus_phase >= 2.0f * PI) chorus_phase -= 2.0f * PI;
+
+			chorus_pos = (chorus_pos + 1) % chorus_buffer_size;
 			//apply delay
 			if (params[P_DELAY_FEEDBACK].current > 0.001f) {
 				int len = std::clamp((int)(params[P_DELAY_TIME].current * sample_rate), 1, delay_buffer_size / 2);
@@ -447,6 +510,24 @@ namespace resynth {
 				out[i * 2] += reverb_l * params[P_REVERB_AMP].current;
 				out[i * 2 + 1] += reverb_r * params[P_REVERB_AMP].current;
 			}
+			//current dB
+			float lvl = std::max(fabsf(out[i * 2]), fabsf(out[i * 2 + 1]));
+			float coeff = (lvl > peak_follower) ? atk_coeff : rel_coeff;
+			peak_follower += (lvl - peak_follower) * coeff;
+			db = 20.0f * log10f(std::max(peak_follower, 1e-6f));
+			if (db > params[P_COMPRESSOR_THRESHOLD].current) {
+				float difference = db - params[P_COMPRESSOR_THRESHOLD].current;
+				float remove = difference * (1.0f - 1.0f / params[P_COMPRESSOR_RATIO].current);
+				float mult = powf(10.0f, -remove / 20.0f);
+				out[i * 2] *= mult;
+				out[i * 2 + 1] *= mult;
+				gain_reduction_db = remove;
+			}
+			else {
+				gain_reduction_db = 0.0f;
+			}
+			out[i * 2] *= powf(10.0f, makeup_db / 20.0f);
+			out[i * 2 + 1] *= powf(10.0f, makeup_db / 20.0f);
 
 			for (int i = 0; i < frames; i++) {
 				curr_out[curr_out_idx] = (out[i * 2] + out[i * 2 + 1]) * 0.5f;
