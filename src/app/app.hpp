@@ -57,6 +57,7 @@ namespace resynth {
 		Vector2 popup_pos{};
 		bool mouse_up_since_popup = false;
 		int fx_tab = 0;
+		int env_drag = -1;
 
 		Synth synth;
 		char sample_path[256] = "";

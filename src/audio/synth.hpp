@@ -91,10 +91,14 @@ namespace resynth {
 		int idx = -1;
 		float frequency = 440.0f;
 
+		// envelope state
 		EnvelopeStage stage = IDLE;
 		float level = 0.0f;
 		bool was_down = false;
 		bool is_down = false;
+		float adsr_time = 0.0f;
+		float release_from = 0.0f;
+		float attack_from = 0.0f;
 
 		// granular synthesis state
 		Grain grains[grain_amount];
@@ -147,6 +151,7 @@ namespace resynth {
 
 		float oscillate(float phase, WaveShape shape);
 		void envelope(EnvelopeStage& stage, float& level, float attack_step, float decay_step, float sustain_level, float release_step);
+		void envelope_bezier(Key& key, float& level, float dt);
 		float filter(float in, float lp_coeff, float hp_coeff, FilterState& key);
 
 		void fill_preview_graph(int resolution, int cycles);
@@ -244,11 +249,11 @@ namespace resynth {
 
 		// filter parameters
 		int poles = 4;
-
 		float attack = 0.01f;
 		float decay = 1.0f;
 		float sustain = 1.0f;
 		float release = 0.1f;
+		float env_curve[4] = { 0.5f, 0.5f, 0.5f, 0.5f };
 
 		float lp_attack = 0.0f;
 		float lp_decay = 0.0f;

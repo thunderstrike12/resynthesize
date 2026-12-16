@@ -68,6 +68,129 @@ namespace {
 		DrawRectangleLinesEx(r, 1, Color{ 200, 200, 208, 255 });
 	}
 
+	// --- envelope model ---------------------------------------------------
+	// x = seconds, y = level 0..1. 'c' is a quadratic bezier control point;
+	// when c sits exactly between a and b the segment is a straight line, so
+	// a future editor just drags c and nothing else changes.
+
+	struct EnvPoint { float x, y; };
+
+	struct EnvSegment {
+		EnvPoint a, b, c;
+	};
+
+	static EnvPoint EnvEval(const EnvSegment& s, float t) {
+		float u = 1.0f - t;
+		return { u * u * s.a.x + 2.0f * u * t * s.c.x + t * t * s.b.x,
+				 u * u * s.a.y + 2.0f * u * t * s.c.y + t * t * s.b.y };
+	}
+
+
+	static EnvSegment MakeSeg(float x0, float y0, float x1, float y1, float k = 0.5f) {
+		return { { x0, y0 }, { x1, y1 }, { (x0 + x1) * 0.5f, y0 + (y1 - y0) * k } };
+	}
+
+	static int BuildADSR(EnvSegment* segs, float attack, float decay,
+		float sustain, float release, float hold, const float* k)
+	{
+		float x = 0.0f;
+		segs[0] = MakeSeg(x, 0.0f, x + attack, 1.0f, k[0]); x += attack;
+		segs[1] = MakeSeg(x, 1.0f, x + decay, sustain, k[1]); x += decay;
+		segs[2] = MakeSeg(x, sustain, x + hold, sustain, k[2]); x += hold;
+		segs[3] = MakeSeg(x, sustain, x + release, 0.0f, k[3]);
+		return 4;
+	}
+
+	// --- envelope display -------------------------------------------------
+	static EnvPoint ScreenToEnv(Rectangle r, Vector2 p, float total_time) {
+		return { (p.x - r.x) / r.width * total_time,
+				 1.0f - (p.y - r.y) / r.height };
+	}
+
+	static Vector2 EnvToScreen(Rectangle r, EnvPoint p, float total_time) {
+		return { r.x + r.width * (p.x / total_time),
+				 r.y + r.height * (1.0f - p.y) };
+	}
+
+	static void DrawEnvelope(Rectangle r, const EnvSegment* segs, int count,
+		int active_seg = -1, float live_level = -1.0f,
+		bool show_handles = false)
+	{
+		float total = segs[count - 1].b.x;
+		if (total < 0.0001f) return;
+
+		DrawRectangleRec(r, Color{ 248, 248, 250, 255 });
+
+		// horizontal guides at 0, sustain-ish, 1
+		for (int g = 0; g <= 4; g++) {
+			float y = r.y + r.height * (g / 4.0f);
+			DrawLine((int)r.x, (int)y, (int)(r.x + r.width), (int)y, Color{ 228, 228, 234, 255 });
+		}
+
+		// segment boundaries
+		for (int s = 0; s < count; s++) {
+			Vector2 p = EnvToScreen(r, segs[s].b, total);
+			DrawLine((int)p.x, (int)r.y, (int)p.x, (int)(r.y + r.height), Color{ 40, 40, 48, 255 });
+		}
+
+		// the curve itself
+		const int STEPS = 20;
+		for (int s = 0; s < count; s++) {
+			Color col = (s == active_seg) ? Color{ 120, 200, 255, 255 }
+			: Color{ 90, 180, 220, 255 };
+			Vector2 prev = EnvToScreen(r, EnvEval(segs[s], 0.0f), total);
+			for (int i = 1; i <= STEPS; i++) {
+				Vector2 cur = EnvToScreen(r, EnvEval(segs[s], (float)i / STEPS), total);
+				DrawLineEx(prev, cur, (s == active_seg) ? 2.5f : 1.5f, col);
+				prev = cur;
+			}
+		}
+
+		// live level readout from the sounding key
+		if (live_level >= 0.0f) {
+			float y = r.y + r.height * (1.0f - live_level);
+			DrawLine((int)r.x, (int)y, (int)(r.x + r.width), (int)y,
+				Color{ 255, 180, 90, 120 });
+		}
+
+		if (show_handles) {
+			for (int s = 0; s < count; s++) {
+				Vector2 c = EnvToScreen(r, segs[s].c, total);
+				DrawCircleV(c, 4, Color{ 255, 180, 90, 255 });
+				DrawCircleLines((int)c.x, (int)c.y, 4, Color{ 255, 220, 180, 255 });
+			}
+		}
+
+		DrawRectangleLinesEx(r, 1, Color{ 200, 200, 208, 255 });
+	}
+
+	// in the anonymous namespace, right after DrawEnvelope
+	static void EditEnvelope(Rectangle r, const EnvSegment* segs, int count, float* k, int& drag)
+	{
+		float total = segs[count - 1].b.x;
+		Vector2 m = GetMousePosition();
+
+		for (int s = 0; s < count; s++) {
+			if (fabsf(segs[s].b.y - segs[s].a.y) < 0.001f) continue;
+
+			Vector2 c = EnvToScreen(r, segs[s].c, total);
+			bool hot = CheckCollisionPointCircle(m, c, 7.0f) || drag == s;
+
+			DrawCircleV(c, hot ? 6.0f : 4.0f, hot ? Color{ 235, 140, 60, 255 }
+			: Color{ 150, 150, 160, 255 });
+
+			if (hot && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) drag = s;
+		}
+
+		if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) drag = -1;
+
+		if (drag >= 0) {
+			EnvPoint p = ScreenToEnv(r, m, total);
+			const EnvSegment& s = segs[drag];
+			k[drag] = std::clamp((p.y - s.a.y) / (s.b.y - s.a.y), 0.0f, 1.0f);
+		}
+	}
+
 	inline float GrainEnvAt(float u, float shape, float tilt) {
 		float max_dur = shape;
 		float fade_in = (1.0f - max_dur) * tilt;
@@ -311,6 +434,24 @@ namespace resynth {
 				synth.sustain, synth.release);
 			ModSlider(Rectangle{ ax + 86, y + 20, aw - 150, 20 },
 				"master", "%.0f%%", P_AMPLITUDE, 100.0f);
+
+			int   active = -1;
+			float level = -1.0f;
+			for (int k = 0; k < key_amount; k++) {
+				if (synth.keys[k].stage == IDLE) continue;
+				active = (int)synth.keys[k].stage - 1;
+				level = synth.keys[k].level;
+				break;
+			}
+
+			EnvSegment segs[4];
+			float hold = std::max(0.1f, (synth.attack + synth.decay + synth.release) * 0.3f);
+			int n = BuildADSR(segs, synth.attack, synth.decay, synth.sustain,
+				synth.release, hold, synth.env_curve);
+
+			Rectangle env_box = { ax + 20, y + 46, aw - 40, 58 };
+			DrawEnvelope(env_box, segs, n, active, level);
+			EditEnvelope(env_box, segs, n, synth.env_curve, env_drag);
 		}
 
 		// ---- filter -----------------------------------------------------
@@ -537,7 +678,7 @@ namespace resynth {
 			const float tw = (fxw - 48 - pad * 5.0f) / 6.0f;
 
 			GuiToggleGroup(Rectangle{ fxx + 24, py3 + 36, tw, 22 },
-				"Delay;Reverb;Chorus;Flange;Phase;Comp", & fx_tab);
+				"Delay;Reverb;Chorus;Flange;Phase;Comp", &fx_tab);
 
 			// dot on any tab whose effect is actually doing something
 			auto TabDot = [&](int idx, float amt) {
@@ -686,7 +827,7 @@ namespace resynth {
 					DrawTextEx(g_app_font, "sweep reaches near nyquist",
 						{ tx, sy }, 13, 1.0f, MAROON);
 				}
-				}
+			}
 			else {
 				ModSlider(Rectangle{ sx, sy, sw, 20 }, "thresh", "%.1f dB", P_COMPRESSOR_THRESHOLD);        sy += 28;
 				ModSlider(Rectangle{ sx, sy, sw, 20 }, "ratio", "%.1f:1", P_COMPRESSOR_RATIO);            sy += 28;

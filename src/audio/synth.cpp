@@ -247,6 +247,56 @@ namespace resynth {
 		}
 	}
 
+	void Synth::envelope_bezier(Key& key, float& level, float dt)
+	{
+		key.adsr_time += dt;
+		switch (key.stage) {
+		case EnvelopeStage::ATTACK:
+		{
+			float dur = attack;
+			float t = (dur > 0.0f) ? key.adsr_time / dur : 1.0f;
+			if (t > 1.0f) t = 1.0f;
+
+			float c = key.attack_from + (1.0f - key.attack_from) * env_curve[0];
+			level = (1.0f - t) * (1.0f - t) * key.attack_from + 2.0f * (1.0f - t) * t * c + t * t;
+			if (t >= 1.0f) { key.adsr_time = 0.0f; key.stage = EnvelopeStage::DECAY; }
+			break;
+		}
+		case EnvelopeStage::DECAY:
+		{
+			float dur = decay;
+			float t = (dur > 0.0f) ? key.adsr_time / dur : 1.0f;
+			if (t > 1.0f) t = 1.0f;
+
+			float c = 1.0f + (sustain - 1.0f) * env_curve[1];
+			level = (1.0f - t) * (1.0f - t) + 2.0f * (1.0f - t) * t * c + t * t * sustain;
+			if (t >= 1.0f) { key.adsr_time = 0.0f; key.stage = EnvelopeStage::SUSTAIN; }
+			break;
+		}
+		case EnvelopeStage::SUSTAIN:
+		{	
+			level += (sustain - level) * 0.001f;
+			break;
+		}
+		case EnvelopeStage::RELEASE:
+		{
+			float dur = release;
+			float t = (dur > 0.0f) ? key.adsr_time / dur : 1.0f;
+			if (t > 1.0f) t = 1.0f;
+
+			float c = key.release_from - key.release_from * env_curve[3];
+			level = (1.0f - t) * (1.0f - t) * key.release_from + 2.0f * (1.0f - t) * t * c;
+			if (t >= 1.0f) { key.adsr_time = 0.0f; key.stage = EnvelopeStage::IDLE; }
+			break;
+		}
+		case EnvelopeStage::IDLE: {
+			level = 0.0f;
+			break;
+		}
+		}
+	}
+
+
 	float Synth::filter(float in, float lp_coeff, float hp_coeff, FilterState& state)
 	{
 		float sig = in;
@@ -317,7 +367,8 @@ namespace resynth {
 
 			for (int i = 0; i < frames; i++) {
 				//envelopes
-				envelope(key.stage, key.level, attack_step, decay_step, sustain, release_step);
+				//envelope(key.stage, key.level, attack_step, decay_step, sustain, release_step);
+				envelope_bezier(key, key.level, dt);
 
 				envelope(key.lp_cutoff_stage, key.lp_cutoff_level, lp_attack_step, lp_decay_step, lp_sustain, lp_release_step);
 				envelope(key.hp_cutoff_stage, key.hp_cutoff_level, hp_attack_step, hp_decay_step, hp_sustain, hp_release_step);
@@ -641,6 +692,8 @@ namespace resynth {
 						key.lp_cutoff_stage = ATTACK;
 						key.hp_cutoff_stage = ATTACK;
 						key.sample_pos = params[P_SAMPLE_START].current * (float)sample.samples.size();
+						key.attack_from = key.level;
+						key.adsr_time = 0.0f;
 					}
 					else {
 						key.take_state_from(keys[sounding_key]);
@@ -652,6 +705,8 @@ namespace resynth {
 					key.lp_cutoff_stage = ATTACK;
 					key.hp_cutoff_stage = ATTACK;
 					key.sample_pos = params[P_SAMPLE_START].current * (float)sample.samples.size();
+					key.attack_from = key.level;
+					key.adsr_time = 0.0f;
 				}
 				sounding_key = (int)(&key - keys);
 				key.was_down = true;
@@ -667,6 +722,8 @@ namespace resynth {
 				key.stage = RELEASE;
 				key.lp_cutoff_stage = RELEASE;
 				key.hp_cutoff_stage = RELEASE;
+				key.release_from = key.level;
+				key.adsr_time = 0.0f;
 				key.was_down = false;
 			}
 		}
