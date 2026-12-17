@@ -671,14 +671,14 @@ namespace resynth {
 		}
 
 		// ---- effects ----------------------------------------------------
-		const float fxx = 1152.0f, fxw = 620.0f;
+		const float fxx = 1152.0f, fxw = 740.0f;
 		Panel(fxx, py3, fxw, ph3, "Effects");
 		{
 			const float pad = (float)GuiGetStyle(TOGGLE, GROUP_PADDING);
-			const float tw = (fxw - 48 - pad * 5.0f) / 6.0f;
+			const float tw = (fxw - 48 - pad * 6.0f) / 7.0f;
 
 			GuiToggleGroup(Rectangle{ fxx + 24, py3 + 36, tw, 22 },
-				"Delay;Reverb;Chorus;Flange;Phase;Comp", &fx_tab);
+				"Delay;Reverb;Chorus;Flange;Phase;Rev;Comp", &fx_tab);
 
 			// dot on any tab whose effect is actually doing something
 			auto TabDot = [&](int idx, float amt) {
@@ -691,7 +691,8 @@ namespace resynth {
 			TabDot(2, synth.params[P_CHORUS_AMP].current);
 			TabDot(3, synth.params[P_FLANGER_AMP].current);
 			TabDot(4, synth.params[P_PHASER_AMP].current);
-			TabDot(5, synth.gain_reduction_db > 0.1f ? 1.0f : 0.0f);
+			TabDot(5, synth.params[P_REVERSER_MIX].current);
+			TabDot(6, synth.gain_reduction_db > 0.1f ? 1.0f : 0.0f);
 
 			const float sx = fxx + 110, sw = 380;
 			float sy = py3 + 76;
@@ -825,6 +826,29 @@ namespace resynth {
 
 				if (base * powf(2.0f, oct) > synth.sample_rate * 0.45f) {
 					DrawTextEx(g_app_font, "sweep reaches near nyquist",
+						{ tx, sy }, 13, 1.0f, MAROON);
+				}
+			}
+			else if (fx_tab == 5) {
+				ModSlider(Rectangle{ sx, sy, sw, 20 }, "mix", "%.0f%%", P_REVERSER_MIX, 100.0f);   sy += 28;
+				ModSlider(Rectangle{ sx, sy, sw, 20 }, "block", "%.0f ms", P_REVERSER_TIME, 1000.0f);    sy += 28;
+				ModSlider(Rectangle{ sx, sy, sw, 20 }, "feedback", "%.0f%%", P_REVERSER_FEEDBACK, 100.0f); sy += 28;
+				ModSlider(Rectangle{ sx, sy, sw, 20 }, "stereo", "%.0f%%", P_REVERSER_STEREO, 100.0f);   sy += 36;
+
+
+				float blk = synth.params[P_REVERSER_TIME].current;
+
+				// a sound's delay depends where in the block it landed: one to two blocks
+				DrawTextEx(g_app_font,
+					TextFormat("echo %.0f - %.0f ms", blk * 1000.0f, blk * 2000.0f),
+					{ tx, sy }, 13, 1.0f, Color{ 150, 150, 160, 255 });
+				sy += 20;
+
+				// two buffers, so a block can only be half the storage
+				if (blk * synth.sample_rate * 2.0f > (float)reverser_buffer_size) {
+					DrawTextEx(g_app_font,
+						TextFormat("block limited to %.2f s by buffer",
+							(float)reverser_buffer_size / (2.0f * synth.sample_rate)),
 						{ tx, sy }, 13, 1.0f, MAROON);
 				}
 			}

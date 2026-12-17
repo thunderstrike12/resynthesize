@@ -9,6 +9,7 @@ const int key_amount = 88;
 const int live_spectrum_window_size = 4096;
 const int grain_amount = 20;
 const int delay_buffer_size = 96000;
+const int reverser_buffer_size = 96000;
 const int chorus_buffer_size = 4096;
 const int flanger_buffer_size = 4096;
 const int max_chorus_voices = 8;
@@ -57,6 +58,7 @@ namespace resynth {
 		P_GRAIN_SHAPE, P_GRAIN_TILT,
 		P_GRAIN_AMP, P_GRAIN_STEREO,
 		P_SAMPLE_START, P_SAMPLE_LOOP_START, P_SAMPLE_AMP, P_SAMPLE_STEREO,
+		P_REVERSER_MIX, P_REVERSER_TIME, P_REVERSER_FEEDBACK, P_REVERSER_STEREO,
 		P_DELAY_AMP, P_DELAY_TIME, P_DELAY_FEEDBACK, P_DELAY_STEREO,
 		P_REVERB_AMP, P_REVERB_FEEDBACK, P_REVERB_DAMP,
 		P_PHASER_AMP, P_PHASER_RATE, P_PHASER_BASE,	P_PHASER_DEPTH,	P_PHASER_STAGES, P_PHASER_FEEDBACK,
@@ -196,26 +198,37 @@ namespace resynth {
 		float gain_reduction_db = 0.0f;
 
 		// effect parameters
+		//phaser
 		float phaser_l[max_flanger_stages * 2] = {};
 		float phaser_r[max_flanger_stages * 2] = {};
 		float phaser_phase = 0.0f;
 		float phaser_fb_l = 0.0f;
 		float phaser_fb_r = 0.0f;
 
+		//chorus
 		float chorus_buffer[chorus_buffer_size * 2];
 		int chorus_pos = 0;
 		float chorus_phase = 0.0f;
 
+		//flanger
 		float flanger_buffer[flanger_buffer_size * 2];
 		int flanger_pos = 0;
 		float flanger_phase = 0.0f;
 
+		//reverser
+		float reverser_buffer[2][reverser_buffer_size * 2];
+		int reverser_ab = 0;
+		int reverser_buffer_write_pos = 0;
+
+		//delay
 		float delay_buffer[delay_buffer_size];
 		int delay_buffer_pos = 0.0f;
 
+		//drive
 		bool drive_enabled = false;
 		bool drive_before_filter = true;
 
+		//reverb
 		float comb_buf_l[4][2000];
 		int   comb_pos_l[4];
 		float comb_store_l[4];

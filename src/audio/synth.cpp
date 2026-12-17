@@ -79,6 +79,10 @@ namespace resynth {
 		params[P_SAMPLE_STEREO] = { "sample stereo", 0.0f,   0.0f,   1.0f,   0.5f };
 		params[P_SAMPLE_START] = { "start",       0.0f,   0.0f,   0.99f,  0.0f };
 		params[P_SAMPLE_LOOP_START] = { "loop from",   0.0f,   0.0f,   0.99f,  0.0f };
+		params[P_REVERSER_MIX] = { "reverser mix", 0.0f, 0.0f, 1.0f, 0.0f };
+		params[P_REVERSER_TIME] = { "reverser time",   0.4f,  0.05f, 2.0f,  0.4f };
+		params[P_REVERSER_FEEDBACK] = { "feedback",        0.35f, 0.0f,  0.95f, 0.35f };
+		params[P_REVERSER_STEREO] = { "reverser stereo", 0.0f,  0.0f,  1.0f,  0.0f };
 		params[P_DELAY_TIME] = { "time",        0.3f,   0.01f,  2.0f,   0.3f };
 		params[P_DELAY_FEEDBACK] = { "feedback",    0.35f,  0.0f,   0.95f,  0.35f };
 		params[P_DELAY_AMP] = { "delay amp",   0.0f,   0.0f,   1.0f,   0.0f };
@@ -604,6 +608,43 @@ namespace resynth {
 
 			flanger_pos = (flanger_pos + 1) % flanger_buffer_size;
 
+
+			//apply reverser
+			if (params[P_REVERSER_FEEDBACK].current > 0.001f) {
+				int len = std::clamp((int)(params[P_REVERSER_TIME].current * sample_rate), 1, reverser_buffer_size / 2);
+				if (reverser_buffer_write_pos >= len) { reverser_buffer_write_pos = 0; reverser_ab = reverser_ab == 1 ? 0 : 1; }
+
+				int read_idx = reverser_ab;
+				int write_idx = reverser_ab == 1 ? 0 : 1;
+				int read_pos = len - 1 - reverser_buffer_write_pos;
+
+				float reversered_l = reverser_buffer[read_idx][read_pos * 2];
+				float reversered_r = reverser_buffer[read_idx][read_pos * 2 + 1];
+
+				float fb = params[P_REVERSER_FEEDBACK].current;
+				float x = params[P_REVERSER_STEREO].current;   // 0 = parallel, 1 = full ping-pong
+
+				reverser_buffer[write_idx][reverser_buffer_write_pos * 2] = out[i * 2] + (reversered_l * (1 - x) + reversered_r * x) * fb;
+				reverser_buffer[write_idx][reverser_buffer_write_pos * 2 + 1] = out[i * 2 + 1] + (reversered_r * (1 - x) + reversered_l * x) * fb;
+
+				// fade the block in and out, or the seam clicks every swap
+				int fade = std::min(len / 4, (int)(0.005f * sample_rate));
+				if (fade > 0) {
+					float g = 1.0f;
+					if (reverser_buffer_write_pos < fade)
+						g = (float)reverser_buffer_write_pos / (float)fade;
+					else if (reverser_buffer_write_pos >= len - fade)
+						g = (float)(len - 1 - reverser_buffer_write_pos) / (float)fade;
+					reversered_l *= g;
+					reversered_r *= g;
+				}
+
+				float mix = params[P_REVERSER_MIX].current;
+				out[i * 2] = out[i * 2] * (1.0f - mix) + reversered_l * mix;
+				out[i * 2 + 1] = out[i * 2 + 1] * (1.0f - mix) + reversered_r * mix;
+
+				reverser_buffer_write_pos++;
+			}
 			//apply delay
 			if (params[P_DELAY_FEEDBACK].current > 0.001f) {
 				int len = std::clamp((int)(params[P_DELAY_TIME].current * sample_rate), 1, delay_buffer_size / 2);
